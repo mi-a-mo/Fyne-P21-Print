@@ -47,6 +47,7 @@ const (
 type entry struct {
 	name   string
 	source Source
+	file   string // file name for user fonts
 	font   *opentype.Font
 }
 
@@ -83,7 +84,7 @@ func Reload() {
 	seen := map[string]*entry{}
 	var problems []string
 
-	add := func(name string, src Source, f *opentype.Font) {
+	add := func(name string, src Source, file string, f *opentype.Font) {
 		name = strings.TrimSpace(name)
 		if name == "" {
 			name = "Unnamed font"
@@ -92,7 +93,7 @@ func Reload() {
 		for i := 2; seen[strings.ToLower(final)] != nil; i++ {
 			final = fmt.Sprintf("%s (%d)", name, i)
 		}
-		e := &entry{name: final, source: src, font: f}
+		e := &entry{name: final, source: src, file: file, font: f}
 		seen[strings.ToLower(final)] = e
 		list = append(list, e)
 	}
@@ -116,7 +117,7 @@ func Reload() {
 			problems = append(problems, fmt.Sprintf("%s: %v", b.name, err))
 			continue
 		}
-		add(b.name, Builtin, f)
+		add(b.name, Builtin, "", f)
 	}
 
 	if files, err := bundledFS.ReadDir("bundled"); err == nil {
@@ -135,7 +136,7 @@ func Reload() {
 				continue
 			}
 			for _, f := range faces {
-				add(displayName(f, de.Name()), Bundled, f)
+				add(displayName(f, de.Name()), Bundled, "", f)
 			}
 		}
 	}
@@ -157,7 +158,7 @@ func Reload() {
 					continue
 				}
 				for _, f := range faces {
-					add(displayName(f, de.Name()), User, f)
+					add(displayName(f, de.Name()), User, de.Name(), f)
 				}
 			}
 		}
@@ -272,11 +273,21 @@ func Install(fileName string, data []byte) ([]string, error) {
 	if err := os.WriteFile(dest, data, 0o644); err != nil {
 		return nil, err
 	}
-	var names []string
-	for _, f := range faces {
-		names = append(names, displayName(f, fileName))
-	}
 	Reload()
+	// Return the names as listed (a clash with an existing font gets " (2)").
+	var names []string
+	mu.RLock()
+	for _, e := range entries {
+		if e.source == User && strings.EqualFold(e.file, filepath.Base(fileName)) {
+			names = append(names, e.name)
+		}
+	}
+	mu.RUnlock()
+	if len(names) == 0 {
+		for _, f := range faces {
+			names = append(names, displayName(f, fileName))
+		}
+	}
 	return names, nil
 }
 
