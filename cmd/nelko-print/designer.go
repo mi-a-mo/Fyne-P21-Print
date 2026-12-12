@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
@@ -11,8 +12,9 @@ import (
 	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/widget"
 
-	"nelko-print/internal/imaging"
+	"nelko-print/internal/fonts"
 	"nelko-print/internal/label"
+	"nelko-print/internal/placeholder"
 )
 
 func (a *App) buildDesignerTab() fyne.CanvasObject {
@@ -51,25 +53,11 @@ func (a *App) buildDesignerTab() fyne.CanvasObject {
 	)
 }
 
-// renderDesignPreview re-renders the label into the shared preview without
-// touching the property strip (so it is safe to call from a property's
-// OnChanged handler while that widget has focus). The shared preview is shown
-// in the same landscape orientation as the editor canvas so the two match;
-// a.sourceImg keeps the portrait (print-ready) image for the Print button.
+// renderDesignPreview re-renders the shared preview (placeholders filled in)
+// without touching the property strip, so it is safe to call from a
+// property's OnChanged handler while that widget has focus.
 func (a *App) renderDesignPreview() {
-	if a.designDoc == nil {
-		return
-	}
-	a.sourceImg = label.Render(a.designDoc, a.labelSize)
-	mono := imaging.ToMonochrome(a.sourceImg, a.labelSize.PixelW, a.labelSize.PixelH, a.threshold, a.invert)
-	prev := imaging.PreviewMonochrome(mono, a.labelSize.PixelW, a.labelSize.PixelH)
-	// Rotate the portrait preview back to landscape to match the editor.
-	prev = imaging.RotatePreviewForDisplay(prev)
-	a.previewImg.Image = prev
-	a.previewImg.Refresh()
-	if a.printer != nil {
-		a.printBtn.Enable()
-	}
+	a.refreshPreview()
 }
 
 // rebuildDesigner is the canvas onChange callback: a structural or selection
@@ -146,7 +134,9 @@ func (a *App) designerExportPNG() {
 			return
 		}
 		defer w.Close()
-		img := label.Render(a.designDoc, a.labelSize)
+		now := time.Now()
+		doc := label.Expanded(a.designDoc, func(s string) string { return placeholder.Expand(s, now, a.currentRow()) })
+		img := label.Render(doc, a.labelSize)
 		if perr := png.Encode(w, img); perr != nil {
 			dialog.ShowError(perr, a.window)
 		}
@@ -159,23 +149,37 @@ func (a *App) designerExportPNG() {
 func (a *App) refreshDesignerProps() {
 	sel := a.designCanvas.Selected()
 	if sel == nil {
+		a.designInsertPick = nil
 		a.designProps.Objects = []fyne.CanvasObject{widget.NewLabel("Select an element to edit")}
 		a.designProps.Refresh()
 		return
 	}
 	var content fyne.CanvasObject
+	a.designInsertPick = nil
 	switch el := sel.(type) {
 	case *label.TextElement:
+		changed := func() { a.designCanvas.Rebuild(); a.renderDesignPreview() }
 		entry := widget.NewEntry()
 		entry.SetText(el.Text)
-		entry.OnChanged = func(s string) { el.Text = s; a.designCanvas.Rebuild(); a.renderDesignPreview() }
+		entry.OnChanged = func(s string) { el.Text = s; changed() }
+		fontSel := widget.NewSelect(fonts.Names(), nil)
+		fontSel.SetSelected(fonts.Resolve(el.FontName))
+		fontSel.OnChanged = func(s string) { el.FontName = s; changed() }
 		fontSlider := widget.NewSlider(6, 72)
 		fontSlider.Value = el.FontSize
-		fontSlider.OnChanged = func(f float64) { el.FontSize = f; a.designCanvas.Rebuild(); a.renderDesignPreview() }
-		inv := widget.NewCheck("Invert", func(b bool) { el.Invert = b; a.designCanvas.Rebuild(); a.renderDesignPreview() })
+		fontSlider.OnChanged = func(f float64) { el.FontSize = f; changed() }
+		inv := widget.NewCheck("Invert", nil)
 		inv.SetChecked(el.Invert)
+		inv.OnChanged = func(b bool) { el.Invert = b; changed() }
+		a.designInsertPick = a.newInsertPicker(func(tag string) {
+			entry.SetText(entry.Text + tag)
+			el.Text = entry.Text
+			changed()
+		})
 		content = widget.NewForm(
 			widget.NewFormItem("Text", entry),
+			widget.NewFormItem("Insert", a.designInsertPick),
+			widget.NewFormItem("Font", fontSel),
 			widget.NewFormItem("Size", fontSlider),
 			widget.NewFormItem("", inv),
 		)
@@ -198,9 +202,16 @@ func (a *App) refreshDesignerProps() {
 			a.renderDesignPreview()
 		})
 		kinds.SetSelected(barcodeKindName(el.Kind))
+		a.designInsertPick = a.newInsertPicker(func(tag string) {
+			data.SetText(data.Text + tag)
+			el.Data = data.Text
+			a.designCanvas.Rebuild()
+			a.renderDesignPreview()
+		})
 		content = widget.NewForm(
 			widget.NewFormItem("Type", kinds),
 			widget.NewFormItem("Data", data),
+			widget.NewFormItem("Insert", a.designInsertPick),
 		)
 	case *label.ImageElement:
 		thr := widget.NewSlider(0, 255)

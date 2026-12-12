@@ -7,11 +7,10 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/golang/freetype"
-	"github.com/golang/freetype/truetype"
 	"golang.org/x/image/font"
-	"golang.org/x/image/font/gofont/goregular"
 	"golang.org/x/image/math/fixed"
+
+	"nelko-print/internal/fonts"
 )
 
 type Orientation int
@@ -25,8 +24,9 @@ const (
 type TextOptions struct {
 	FontSize      float64
 	Orientation   Orientation
-	Invert        bool // White text on black background
-	WordBreakOnly bool // Only break lines on spaces, not mid-word
+	Invert        bool   // White text on black background
+	WordBreakOnly bool   // Only break lines on spaces, not mid-word
+	FontName      string // font from the fonts package; "" = default
 }
 
 // RenderText creates an image from text (legacy wrapper)
@@ -39,11 +39,11 @@ func RenderText(text string, width, height int, fontSize float64, orientation Or
 
 // RenderTextWithOptions creates an image from text with full options
 func RenderTextWithOptions(text string, width, height int, opts TextOptions) (image.Image, error) {
-	// Load font
-	f, err := truetype.Parse(goregular.TTF)
+	face, err := fonts.Face(fonts.Resolve(opts.FontName), opts.FontSize, 203) // match printer DPI
 	if err != nil {
 		return nil, err
 	}
+	defer face.Close()
 
 	// For vertical, we swap dimensions for initial render, then rotate
 	renderW, renderH := width, height
@@ -63,20 +63,9 @@ func RenderTextWithOptions(text string, width, height int, opts TextOptions) (im
 	img := image.NewRGBA(image.Rect(0, 0, renderW, renderH))
 	draw.Draw(img, img.Bounds(), &image.Uniform{bgColor}, image.Point{}, draw.Src)
 
-	// Set up freetype context
-	c := freetype.NewContext()
-	c.SetDPI(203) // Match printer DPI
-	c.SetFont(f)
-	c.SetFontSize(opts.FontSize)
-	c.SetClip(img.Bounds())
-	c.SetDst(img)
-	c.SetSrc(&image.Uniform{fgColor})
-	c.SetHinting(font.HintingFull)
-
-	// Calculate text position (centered vertically)
-	face := truetype.NewFace(f, &truetype.Options{Size: opts.FontSize, DPI: 203})
 	metrics := face.Metrics()
 	textHeight := metrics.Ascent.Ceil()
+	lineH := metrics.Height.Ceil()
 
 	// Word wrap and draw
 	var lines []string
@@ -85,16 +74,16 @@ func RenderTextWithOptions(text string, width, height int, opts TextOptions) (im
 	} else {
 		lines = wrapText(text, face, renderW-10)
 	}
-	y := (renderH-len(lines)*int(metrics.Height.Ceil()))/2 + textHeight
+	y := (renderH-len(lines)*lineH)/2 + textHeight
 
+	d := &font.Drawer{Dst: img, Src: &image.Uniform{fgColor}, Face: face}
 	for _, line := range lines {
 		// Center each line horizontally
 		lineWidth := measureString(face, line)
 		x := (renderW - lineWidth) / 2
-
-		pt := freetype.Pt(x, y)
-		c.DrawString(line, pt)
-		y += int(metrics.Height.Ceil())
+		d.Dot = fixed.P(x, y)
+		d.DrawString(line)
+		y += lineH
 	}
 
 	// Rotate if vertical
@@ -192,14 +181,7 @@ func breakLongWord(word string, face font.Face, maxWidth int, lines *[]string) s
 
 // measureString returns the width of a string in pixels
 func measureString(face font.Face, s string) int {
-	var width fixed.Int26_6
-	for _, r := range s {
-		adv, ok := face.GlyphAdvance(r)
-		if ok {
-			width += adv
-		}
-	}
-	return width.Ceil()
+	return font.MeasureString(face, s).Ceil()
 }
 
 // rotate90CW rotates an image 90 degrees clockwise

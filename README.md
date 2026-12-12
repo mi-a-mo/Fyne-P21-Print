@@ -153,6 +153,40 @@ sudo rfcomm connect /dev/rfcomm0 XX:XX:XX:XX:XX:XX 1
 - **Word wrap options**: Break anywhere or only on spaces
 - **Multiple copies**: Print multiple labels at once
 - **Density control**: Adjust print darkness
+- **Fonts** (v1.4): 17 fonts built in (the Go family plus open-source Atkinson
+  Hyperlegible, Bebas Neue, Anton, Courier Prime, Press Start 2P, VT323,
+  Permanent Marker). Add your own `.ttf` / `.otf` / `.ttc` with
+  **Fonts > Add Font...** (or drop them in the fonts folder: Windows
+  `%AppData%\nelko-print\fonts`). Pick fonts on the Text tab and per Designer
+  text box.
+- **Date/time stamps** (v1.4): `{{date}}`, `{{time}}`, `{{datetime}}`,
+  offsets like `{{date+7}}` / `{{date+1mo}}`, and custom formats like
+  `{{date:MMM D}}`. Filled in on the preview and again when you print. Use the
+  **Insert** dropdown or see **Help > Date, Time & CSV Placeholders**.
+- **Templates** (v1.4): Save the current Text or Designer label, with its label
+  size, density and copies, under a name and reopen it from the Templates list.
+  Stored in `%AppData%\nelko-print\templates` on Windows.
+- **CSV batch printing** (v1.4): **Import CSV**, put `{{ColumnName}}` in your
+  text or barcode data, preview rows with the arrows, and Print makes one label
+  per row (Cancel stops after the current label). Handles Excel's CSV exports
+  (BOM, comma/semicolon/tab).
+
+## Changes in 1.4.0
+
+Bug fixes:
+- Print always prints the tab you're on (it used to print whichever tab last
+  updated the preview, e.g. a Designer label while on the Text tab).
+- Clearing the text box no longer leaves the old text ready to print.
+- The Image tab's threshold/invert no longer affect Text and Designer labels.
+- Vertical text orientation no longer rotates the Image tab preview.
+- Disconnecting during a print no longer crashes the app.
+- Battery reading no longer fails at exactly 10%.
+- Windows: COM10 and higher now open (the `\\.\` prefix was added twice).
+- Windows: the device list shows the printer's Bluetooth name and only the
+  outgoing COM port, in a stable order.
+- Windows: the app now notices when the printer stops responding (battery
+  check every 15 s while idle) and shows the battery level.
+- Linux: `/dev/rfcomm*` detection in the port list actually works.
 
 ## Supported Label Sizes
 

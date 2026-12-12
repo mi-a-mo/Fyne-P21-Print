@@ -74,3 +74,33 @@ func TestUnmarshalRejectsBadFormat(t *testing.T) {
 		t.Error("expected error for bad format")
 	}
 }
+
+func TestFontNameRoundTrip(t *testing.T) {
+	doc := &Document{}
+	te := NewText("Hi")
+	te.FontName = "Go Bold"
+	doc.Elements = append(doc.Elements, te)
+	data, err := MarshalDocument(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := UnmarshalDocument(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Elements[0].(*TextElement).FontName != "Go Bold" {
+		t.Error("font name lost in round trip")
+	}
+}
+
+func TestExpandedLeavesOriginal(t *testing.T) {
+	doc := &Document{}
+	doc.Elements = append(doc.Elements, NewText("A {{x}}"), NewBarcode(QR, "{{x}}"))
+	out := Expanded(doc, func(s string) string { return s + "!" })
+	if out.Elements[0].(*TextElement).Text != "A {{x}}!" || out.Elements[1].(*BarcodeElement).Data != "{{x}}!" {
+		t.Error("expansion not applied")
+	}
+	if doc.Elements[0].(*TextElement).Text != "A {{x}}" {
+		t.Error("original modified")
+	}
+}
