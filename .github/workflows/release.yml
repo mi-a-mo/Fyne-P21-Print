@@ -13,6 +13,10 @@ on:
   push:
     tags:
       - 'v*'
+    # Test builds: pushing to this branch builds all platforms and uploads
+    # the binaries as run artifacts (the release job only runs for tags).
+    branches:
+      - 'v1.4'
   workflow_dispatch:
 
 permissions:
