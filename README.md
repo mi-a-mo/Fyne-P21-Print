@@ -1,14 +1,21 @@
-# Fyne-P21-Print
-Cross-platform label maker app for the Nelko P21 thermal printer. Works on Linux and Windows!
+# Fyne-P21-Print (mi-a-mo fork)
+Cross-platform label maker app for the Nelko P21 thermal printer, written in Go using Fyne.
 
-Written in Go using Fyne
+This is a fork of [TylerCode/Fyne-P21-Print](https://github.com/TylerCode/Fyne-P21-Print) (all credit for the original app goes there). This fork adds:
+
+- **More fonts**: 17 built in, plus add your own `.ttf` / `.otf`
+- **Date/time stamps**: `{{date}}`, `{{date+7}}`, `{{time}}` and custom formats, filled in when you print
+- **Templates**: save a label with its settings and reopen it by name
+- **CSV batch printing**: one label per spreadsheet row using `{{ColumnName}}`
+- **Bug fixes**: including Windows COM10+ ports and printing the wrong tab ([see changes](#changes-in-140)). The fixes have also been sent upstream.
+
+Developed with AI assistance (Claude) and tested on Windows with a real P21.
 
 <img width="691" height="607" alt="image" src="https://github.com/user-attachments/assets/d9cfd7af-1121-44f5-845a-ff8512c2498d" />
 
+*(Screenshot is from the original app; this fork adds Templates and CSV sections to the left panel and an Insert/Font row on the Text tab.)*
 
 Based on the reverse engineering work from [merlinschumacher/nelko-p21-print](https://github.com/merlinschumacher/nelko-p21-print).
-
-Here are some vibe docs, I really don't expect anyone to use it but if you stumble upon this and think it's useful, create a new issue and I'll help you get it working and get better docs. Just call the issue "Software missing a good onboarding process" or some shit and we'll work it out. I would be down to package for Flatpak, Snap, and AppImage (plus deb/rpm) if there was genuine interest.
 
 ## Quick Start
 
@@ -22,10 +29,12 @@ Here are some vibe docs, I really don't expect anyone to use it but if you stumb
 ```
 
 ### Windows
-1. Download `nelko-print.exe` from releases (or build from source)
-2. Pair your Nelko P21 via Windows Bluetooth settings
-3. Run the app and select your printer's COM port
-4. Print!
+1. Get `nelko-print.exe` (see [Getting the Windows .exe](#getting-the-windows-exe))
+2. Pair your Nelko P21 via Windows Settings → Bluetooth & devices
+3. Run the app. Your printer shows up by name (e.g. "Nelko P21 (COM12)") in the **Bluetooth Printer** list
+4. Click **Connect**, then print!
+
+The first time you run it, Windows SmartScreen may warn you because the .exe isn't signed. Click **More info → Run anyway**.
 
 ### macOS
 ```bash
@@ -41,11 +50,11 @@ make build-macos
 
 ## Supported Platforms
 
-| Platform | Status | Notes |
+| Platform | Status in this fork | Notes |
 |----------|--------|-------|
-| Linux (x64) | ✅ Full support | Auto Bluetooth connection via rfcomm |
-| Windows (x64) | ✅ Full support | Uses COM ports (auto-detected when BT paired) |
-| macOS (Apple Silicon / Intel) | ✅ Supported | Paired BT printer appears as a `/dev/cu.*` serial port |
+| Windows (x64) | ✅ Tested with a P21 | Printer listed by Bluetooth name; uses its COM port |
+| Linux (x64) | Builds and passes tests, not tested on hardware here | Auto Bluetooth connection via rfcomm |
+| macOS (Apple Silicon) | Builds, not tested on hardware here | Paired BT printer appears as a `/dev/cu.*` serial port |
 
 ## Prerequisites
 
@@ -69,6 +78,17 @@ sudo usermod -aG dialout $USER
 - Go 1.22+
 - Xcode Command Line Tools (`xcode-select --install`) - needed by Fyne (CGO)
 - No serial driver needed; macOS exposes the paired BT printer as `/dev/cu.*`
+
+## Getting the Windows .exe
+
+There are no published releases in this fork yet. GitHub builds the app for you:
+
+1. Go to the **Actions** tab → **Release** (left sidebar)
+2. Click **Run workflow**, keep the branch on `main`, and click the green **Run workflow** button
+3. Wait for the green check (about 5 minutes), open the run, and scroll to **Artifacts**
+4. Download **windows-amd64**, unzip it (there's a zip inside the zip), and run `nelko-print.exe`
+
+The same run also builds `linux-amd64` and `macos-arm64`, and it runs `go vet` and the tests first. Artifacts are kept for 90 days.
 
 ## Building
 
@@ -113,12 +133,12 @@ The app automatically handles the RFCOMM connection that previously required man
 ### Windows
 
 1. **Pair the printer** via Windows Settings → Bluetooth & devices
-2. **Note the COM port** assigned (check Device Manager → Ports if unsure)
-3. **Run the app**: `nelko-print.exe`
-4. **Select your COM port** from the dropdown
-5. **Click Connect** and print!
+2. **Run the app**: `nelko-print.exe`
+3. **Select your printer** in the Bluetooth Printer list. It's shown by name with its outgoing COM port (the incoming port Windows also creates is hidden, since it can't print)
+4. **Click Connect**. The battery level appears at the bottom right, and the app warns you if the printer stops responding
+5. **Print!**
 
-On Windows, paired Bluetooth SPP devices appear as COM ports automatically - no special setup needed.
+On Windows, paired Bluetooth SPP devices appear as COM ports automatically - no special setup needed. If the list only shows bare COM ports, pick the one Device Manager calls "Standard Serial over Bluetooth link".
 
 ### Manual/Advanced Method (Linux)
 
@@ -171,6 +191,43 @@ sudo rfcomm connect /dev/rfcomm0 XX:XX:XX:XX:XX:XX 1
   per row (Cancel stops after the current label). Handles Excel's CSV exports
   (BOM, comma/semicolon/tab).
 
+## Using the new features
+
+### Date and time stamps
+Type a tag anywhere in Text-tab text, Designer text, or barcode data (or use the **Insert** dropdown):
+
+| Tag | Prints |
+|-----|--------|
+| `{{date}}` | 12/12/2026 |
+| `{{time}}` | 4:05 PM |
+| `{{datetime}}` | 12/12/2026 4:05 PM |
+| `{{date+7}}` | 7 days from today (also `-3`, `+2w`, `+6mo`, `+1y`) |
+| `{{date:MMM D}}` | Dec 12 |
+| `{{date+5:YYYY-MM-DD}}` | offset and custom format together |
+
+Format codes: `YYYY YY MMMM MMM MM M DD D dddd ddd HH H hh h mm ss A a`. Put plain words in brackets: `{{date:[Packed] MMM D}}`. Tags are filled in again at the moment you print, so a saved template always prints the current date. Unknown tags are left as-is so typos show on the preview. The full list is also under **Help → Date, Time & CSV Placeholders**.
+
+### Templates
+Use the **Templates** row in the left panel: open (folder icon), save (disk icon) or delete (trash icon). Saving captures the current Text or Designer label plus its label size, density and copies. Templates are JSON files in `%AppData%\nelko-print\templates` on Windows (**Templates → Open Templates Folder**). If a template uses a font you don't have, the app tells you and falls back to Go Regular.
+
+### CSV batch printing
+1. Make a spreadsheet with a header row (e.g. `Name, Date`) and save it as CSV
+2. **Import CSV** in the left panel
+3. Put `{{Name}}` (any capitalization) in your text or barcode data, or pick the column from the **Insert** list
+4. Use the arrows to preview each row
+5. **Print** asks to confirm, then prints one label per row. The button turns into **Cancel** during a batch. Uncheck **Print all rows** to print just the row shown
+
+Labels in a batch are sent 1.5 seconds apart (per copy). If labels get skipped or merged, that gap may need to be longer.
+
+### Fonts
+**Fonts → Add Font...** (or the **+** next to the font list) copies a `.ttf`, `.otf` or `.ttc` file into `%AppData%\nelko-print\fonts`. You can also drop files there and use **Fonts → Reload Fonts**. Free fonts: [Google Fonts](https://fonts.google.com) (download a family, then add its static `.ttf` files).
+
+Built-in fonts: Go Regular, Medium, Bold, Italic, Bold Italic, Mono, Mono Bold, Smallcaps, Atkinson Hyperlegible (Regular, Bold), Bebas Neue, Anton, Courier Prime (Regular, Bold), Press Start 2P, VT323, Permanent Marker. Their licenses (SIL Open Font License / Apache 2.0) are in `internal/fonts/bundled/`.
+
+## Roadmap
+
+- Optional debug log (what's sent to the printer and what it replies) before adding more features
+
 ## Changes in 1.4.0
 
 Bug fixes:
@@ -187,6 +244,10 @@ Bug fixes:
 - Windows: the app now notices when the printer stops responding (battery
   check every 15 s while idle) and shows the battery level.
 - Linux: `/dev/rfcomm*` detection in the port list actually works.
+- `.gitignore` no longer hides new files in `cmd/nelko-print/`.
+
+Other:
+- CI runs `go vet` and the tests before building.
 
 ## Supported Label Sizes
 
@@ -256,6 +317,12 @@ Make sure the printer is paired in your system's Bluetooth settings first. The a
 2. Try re-pairing the printer
 3. On Linux, use the manual method with `rfcomm connect` to see detailed error messages
 
+## Credits
+
+- Original app: [TylerCode/Fyne-P21-Print](https://github.com/TylerCode/Fyne-P21-Print)
+- Printer protocol reverse engineering: [merlinschumacher/nelko-p21-print](https://github.com/merlinschumacher/nelko-p21-print)
+- Bundled fonts: see the license files in `internal/fonts/bundled/`
+
 ## License
 
-MIT
+MIT (same as the original; see `LICENSE`)
